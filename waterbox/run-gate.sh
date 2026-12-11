@@ -22,6 +22,8 @@
 #     release's START.EXE) in the original's place
 #   - ask for its game stack as a stack (MAP_STACK)
 #   - package deterministically
+#   - store a state on a frame not drawn that is the one stored on it drawn
+#     (Chimera's turbo states check; with CHIMERA_ROOT)
 #
 # The game is the user's Sword of the Samurai 445.03, never in the repository:
 # the gate takes it from tests/roms-local (the download's files; the floppy's
@@ -65,10 +67,6 @@ printf "%-30s %-6s %s\n" "Check" "Result" "Detail"
 printf "%-30s %-6s %s\n" "-----" "------" "------"
 
 digests() { grep -E '^(frames|vsync|videoHash|audioHash|stepsHash|lagFrames|clock|domain\[)'; }
-# what a turbo run can be held to: all but the whole-run picture hash, which a
-# run that skipped half its conversions cannot match - the half it drew is
-# compared instead
-turboDigests() { grep -E '^(frames|vsync|tailVideoHash|audioHash|stepsHash|lagFrames|clock|domain\[)'; }
 # the MT-32's sound is not held to the native reference: Munt builds its tables
 # with floating point, and glibc's libm and musl's round differently (the
 # DOSBox-X core's open item). The sandbox, which is what Chimera runs, is held
@@ -270,10 +268,12 @@ for t in "${tests[@]}"; do
 		report "$name:equivalence" FAIL "$(diff "$work/nat.txt" "$work/boxcmp.txt" | tr '\n' ' ' | head -c 110)"; continue
 	fi
 
-	boxed "$wd" "${args[@]}" 2>/dev/null | turboDigests > "$work/tnorm.txt"
-	boxed "$wd" "${args[@]}" --turbo 2>/dev/null | turboDigests > "$work/turbo.txt"
+	# every frame's picture is converted, drawn or not (samurai-driver.c,
+	# host_present): a turbo run is the same run, pictures and all
+	boxed "$wd" "${args[@]}" 2>/dev/null | digests > "$work/tnorm.txt"
+	boxed "$wd" "${args[@]}" --turbo 2>/dev/null | digests > "$work/turbo.txt"
 	if cmp -s "$work/tnorm.txt" "$work/turbo.txt"; then
-		report "$name:turbo" PASS "half the pictures unconverted, same game and same second half"
+		report "$name:turbo" PASS "half the run undrawn: the same run, pictures and all"
 	else
 		report "$name:turbo" FAIL "$(diff "$work/tnorm.txt" "$work/turbo.txt" | tr '\n' ' ' | head -c 110)"
 	fi
@@ -493,6 +493,26 @@ if sh "$here/build-package.sh" -m "$mb" -o "$work/pkg1" > "$work/pkg1.log" 2>&1 
 	report "package" PASS "$(grep 'package sha1' "$work/pkg1.log"), the same twice"
 else
 	report "package" FAIL "see build/gate/pkg*.log"
+fi
+
+# ------------------------------------------------------------------ 12. a Turbo seek's states
+# a Turbo seek runs frames without drawing them and stores states on the way:
+# each must be the same bytes as a state stored after the same frames drawn
+# (the picture handed out is in no state). Chimera's check, on the title with
+# the PC speaker's sound (its files are in every release), needs CHIMERA_ROOT.
+crun="${CHIMERA_ROOT:-}/build/meson-linux/chimera-run"
+if [ -n "${CHIMERA_ROOT:-}" ] && [ -x "$crun" ]; then
+	wd="$(workdir turbo '{"sound":"speaker"}')"
+	python3 "$here/tests/make-project.py" "$work/pkg1/opensamurai.chimeraCore" "$work/turbo.chimeraProject" 800 --settings '{"sound":"speaker"}'
+	fw=""; for f in $FILES START.EXE; do [ -f "$wd/$f" ] && fw="$fw --firmware $f=$wd/$f"; done
+	"$crun" --project "$work/turbo.chimeraProject" "$work/pkg1/opensamurai.chimeraCore" $fw --check-turbo-states 300,550,800 > "$work/turbo.log" 2>&1
+	if [ $? -eq 0 ] && [ "$(grep -c ': the same' "$work/turbo.log")" = 3 ]; then
+		report "turbo-states" PASS "states stored at frames 300, 550 and 800 of the title are the same bytes drawn or not"
+	else
+		report "turbo-states" FAIL "$(grep -q '^turbo-states ' "$work/turbo.log" || tail -1 "$work/turbo.log")$(grep '^turbo-states ' "$work/turbo.log" | grep -v ': the same' | head -4 | tr '\n' ' ')(build/gate/turbo.log)"
+	fi
+else
+	report "turbo-states" SKIP "needs CHIMERA_ROOT with build/meson-linux/chimera-run"
 fi
 
 echo

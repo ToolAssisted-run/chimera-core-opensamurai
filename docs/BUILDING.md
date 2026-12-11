@@ -233,6 +233,13 @@ freeze, the refusals, that the game's stack is asked for as a stack
 (`MAP_STACK`), that the campaign menu's commands are no buttons, and that the
 package is the same twice.
 
+With `CHIMERA_ROOT` naming a built Chimera checkout it also runs Chimera's
+turbo states check (`turbo-states`, `chimera-run --check-turbo-states`): a
+project of the title's first 800 frames with the PC speaker's sound, and
+states stored at frames 300, 550 and 800 with the frames drawn and not
+drawn, as a Turbo seek runs them, must be the same bytes. Without
+`CHIMERA_ROOT` that leg is skipped.
+
 The MT-32's sound is held to the sandbox, not to the native reference. Munt
 builds its tables in floating point, and glibc's libm and musl's round
 differently.

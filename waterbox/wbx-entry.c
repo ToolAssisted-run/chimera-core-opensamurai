@@ -20,8 +20,9 @@ static char g_load_error[1024];
  * A step sees their union. */
 static uint8_t g_set_buttons[SAM_BTN_COUNT];
 
-/* Turbo: the picture is not converted. Only the conversion - the game draws
- * its screen whatever happens, because what it draws is part of the game. */
+/* Turbo changes nothing in this core: the game draws its screen whatever
+ * happens, because what it draws is part of the game, and the picture is
+ * converted on every frame too (samurai-driver.c, host_present). */
 ECL_INVISIBLE int chimera_render_enabled = 1;
 
 ECL_EXPORT const char *GetLoadError(void) { return g_load_error; }

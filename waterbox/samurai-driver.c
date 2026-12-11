@@ -132,11 +132,16 @@ static struct
 	int key_head, key_tail;
 	int read;                 /* the program looked at its keyboard in this step */
 	/* what the step hands out */
-	int render;
 	int audio_n;
 	int16_t audio[2 * SAM_AUDIO_MAX_SAMPLES];
-	uint32_t video[SAM_VIDEO_WIDTH * SAM_VIDEO_HEIGHT];
 } g;
+
+/* The picture handed out is in no savestate (ECL_INVISIBLE), nor is the
+ * planar screen it is made from: a Turbo seek runs frames without drawing them
+ * and stores states on the way, and each must be the same bytes as a state
+ * stored after the same frames drawn. Every frame writes the whole picture
+ * again and nothing reads it back, so it is only output. */
+ECL_INVISIBLE static uint32_t g_video[SAM_VIDEO_WIDTH * SAM_VIDEO_HEIGHT];
 
 /* the MT-32, when the sound is the Roland's (below) */
 static mt32emu_context g_mt32;
@@ -298,7 +303,7 @@ static void settle(void)
 
 static void convert_frame(void)
 {
-	static uint8_t planar[SAM_VIDEO_WIDTH * SAM_VIDEO_HEIGHT];
+	ECL_INVISIBLE static uint8_t planar[SAM_VIDEO_WIDTH * SAM_VIDEO_HEIGHT];
 	const uint8_t *vram = far_ptr(0xA000, 0);
 	if (vga.planar)
 	{
@@ -311,7 +316,7 @@ static void convert_frame(void)
 		const uint32_t r = (uint32_t)((c[0] & 63) << 2 | (c[0] & 63) >> 4);
 		const uint32_t gr = (uint32_t)((c[1] & 63) << 2 | (c[1] & 63) >> 4);
 		const uint32_t b = (uint32_t)((c[2] & 63) << 2 | (c[2] & 63) >> 4);
-		g.video[i] = 0xFF000000u | r << 16 | gr << 8 | b;
+		g_video[i] = 0xFF000000u | r << 16 | gr << 8 | b;
 	}
 }
 
@@ -320,7 +325,10 @@ static void host_present(void *ctx)
 	(void)ctx;
 	settle();   /* (a frame with no look at the host since the last) */
 	g.frames++;
-	if (g.render) convert_frame();
+	/* converted whether the frame is drawn or not: this runs on the game's
+	 * own stack, which a state holds, and a frame not converted left other
+	 * bytes in the stack's unused part than a frame converted */
+	convert_frame();
 	g.presented = 1;
 }
 
@@ -682,7 +690,7 @@ int samdrv_init(char *err, int errsize)
 void samdrv_frame(int render)
 {
 	gamestate_to_game();
-	g.render = render;
+	(void)render;   /* every frame's picture is converted (host_present) */
 	g.audio_n = 0;
 	g.read = 0;
 	if (!g.exited)
@@ -696,7 +704,7 @@ void samdrv_frame(int render)
 	gamestate_from_game();
 }
 
-const uint32_t *samdrv_video(void) { return g.video; }
+const uint32_t *samdrv_video(void) { return g_video; }
 
 const int16_t *samdrv_audio(int *samples)
 {
